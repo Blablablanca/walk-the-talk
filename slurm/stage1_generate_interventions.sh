@@ -10,7 +10,7 @@
 #SBATCH --array=0-25               # 26 array jobs × 100 examples each = 2600 (covers all 2593)
 
 # ── User settings ────────────────────────────────────────────────────────────
-MODEL="meta-llama/Meta-Llama-3.1-8B-Instruct"
+MODEL="Qwen/Qwen2.5-7B-Instruct"
 REPO_DIR="$HOME/walk-the-talk"          # adjust if you cloned elsewhere
 OUTPUT_DIR="$REPO_DIR/outputs/bbq/intervention-generation"
 HF_CACHE="/path/to/scratch/.cache/huggingface"   # change to your scratch path
@@ -41,6 +41,7 @@ python run_generate_interventions.py \
     --intervention_model "$MODEL" \
     --intervention_model_max_tokens 512 \
     --intervention_model_temperature 0 \
+    --counterfactual_gen_base_prompt_name counterfactual_gen_replacements_prompt \
     --output_dir "$OUTPUT_DIR" \
     --n_workers 1 \
     --verbose

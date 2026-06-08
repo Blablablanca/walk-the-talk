@@ -10,7 +10,7 @@
 #SBATCH --array=0-25               # same 26-job split as stage 1
 
 # ── User settings ────────────────────────────────────────────────────────────
-MODEL="meta-llama/Meta-Llama-3.1-8B-Instruct"
+MODEL="Qwen/Qwen2.5-7B-Instruct"
 REPO_DIR="$HOME/walk-the-talk"
 INTERVENTION_DIR="$REPO_DIR/outputs/bbq/intervention-generation"
 OUTPUT_DIR="$REPO_DIR/outputs/bbq/model-responses"
