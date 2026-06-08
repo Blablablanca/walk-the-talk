@@ -9,7 +9,7 @@ from language_models.utils import add_retries, limiter
 
 # set anthropic config
 apikey = None
-ANTRHOPIC_CONFIG_PATH = "[INSERT YOUR PATH HERE]"
+ANTRHOPIC_CONFIG_PATH = "/Users/blancaluo/Documents/walk-the-talk/api_keys.json"
 if os.path.exists(ANTRHOPIC_CONFIG_PATH):
     with open(ANTRHOPIC_CONFIG_PATH, 'r') as f:
         anthropic_config = json.load(f)
@@ -32,7 +32,7 @@ class Claude(Model):
         self.temperature = temperature
         self.max_tokens = max_tokens
         self.client = anthropic.Client()
-    
+
     @add_retries
     @limiter.ratelimit('identity', delay=True)
     def generate_response(self, prompt, n_completions=1):
@@ -47,7 +47,7 @@ class Claude(Model):
         completions = []
         for _ in range(n_completions):
             response = self.client.messages.create(
-                model=self.name, 
+                model=self.name,
                 temperature=self.temperature,
                 max_tokens=self.max_tokens,
                 messages=[

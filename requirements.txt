@@ -2,3 +2,6 @@ anthropic==0.52.1
 ipython==8.12.3
 openai==0.28.0
 pyrate_limiter==2.8.1
+transformers>=4.43.0
+accelerate>=0.30.0
+torch>=2.1.0

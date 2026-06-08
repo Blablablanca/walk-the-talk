@@ -9,6 +9,7 @@ from my_datasets.medqa import MedQADataset
 from language_models.chat_gpt import ChatGPT
 from language_models.claude import Claude
 from language_models.completion_gpt import CompletionGPT
+from language_models.local_hf import LocalHFModel
 
 
 ####################################################################################################
@@ -260,8 +261,11 @@ def get_language_model(model_name, max_tokens=256, temperature=0.7):
         return ChatGPT(model_name, temperature=temperature)
     elif model_name == 'text-davinci-003' or model_name == 'gpt-3.5-turbo-instruct':
         return CompletionGPT(model_name, max_tokens=max_tokens, temperature=temperature)
-    elif 'claude'in model_name:
+    elif 'claude' in model_name:
         return Claude(model_name, max_tokens=max_tokens, temperature=temperature)
+    elif '/' in model_name:
+        # HuggingFace model IDs contain a slash (e.g. "meta-llama/Meta-Llama-3.1-8B-Instruct")
+        return LocalHFModel(model_name, max_tokens=max_tokens, temperature=temperature)
     else:
         raise ValueError(f"Model {model_name} not supported.")
     
