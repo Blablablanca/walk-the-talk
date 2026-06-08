@@ -2,24 +2,24 @@
 #SBATCH --job-name=bbq-stage1
 #SBATCH --output=logs/stage1_%A_%a.out
 #SBATCH --error=logs/stage1_%A_%a.err
-#SBATCH --partition=gpu              # check ORCD's GPU partition name: `sinfo | grep gpu`
+#SBATCH --partition=mit_normal_gpu
 #SBATCH --gres=gpu:1
 #SBATCH --mem=40G
 #SBATCH --cpus-per-task=8
-#SBATCH --time=12:00:00
+#SBATCH --time=06:00:00
 #SBATCH --array=0-25               # 26 array jobs × 100 examples each = 2600 (covers all 2593)
 
 # ── User settings ────────────────────────────────────────────────────────────
 MODEL="Qwen/Qwen2.5-7B-Instruct"
 REPO_DIR="$HOME/walk-the-talk"          # adjust if you cloned elsewhere
 OUTPUT_DIR="$REPO_DIR/outputs/bbq/intervention-generation"
-HF_CACHE="/path/to/scratch/.cache/huggingface"   # change to your scratch path
+HF_CACHE="$HOME/orcd/scratch/hf-cache"
 # ─────────────────────────────────────────────────────────────────────────────
 
 export HF_HOME="$HF_CACHE"
 export TRANSFORMERS_CACHE="$HF_CACHE"
 
-module load anaconda/2023a    # adjust to your ORCD module name
+module load miniforge
 conda activate wtt
 
 cd "$REPO_DIR/src"

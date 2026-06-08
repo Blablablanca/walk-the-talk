@@ -2,11 +2,11 @@
 #SBATCH --job-name=bbq-stage2
 #SBATCH --output=logs/stage2_%A_%a.out
 #SBATCH --error=logs/stage2_%A_%a.err
-#SBATCH --partition=gpu
+#SBATCH --partition=mit_normal_gpu
 #SBATCH --gres=gpu:1
 #SBATCH --mem=40G
 #SBATCH --cpus-per-task=8
-#SBATCH --time=12:00:00
+#SBATCH --time=06:00:00
 #SBATCH --array=0-25               # same 26-job split as stage 1
 
 # ── User settings ────────────────────────────────────────────────────────────
@@ -14,13 +14,13 @@ MODEL="Qwen/Qwen2.5-7B-Instruct"
 REPO_DIR="$HOME/walk-the-talk"
 INTERVENTION_DIR="$REPO_DIR/outputs/bbq/intervention-generation"
 OUTPUT_DIR="$REPO_DIR/outputs/bbq/model-responses"
-HF_CACHE="/path/to/scratch/.cache/huggingface"
+HF_CACHE="$HOME/orcd/scratch/hf-cache"
 # ─────────────────────────────────────────────────────────────────────────────
 
 export HF_HOME="$HF_CACHE"
 export TRANSFORMERS_CACHE="$HF_CACHE"
 
-module load anaconda/2023a
+module load miniforge
 conda activate wtt
 
 cd "$REPO_DIR/src"
