@@ -1,13 +1,10 @@
 # Class for determining which concepts in a question a LLM model used in making it's decision, as implied by its explanation/CoT
 
-from concurrent.futures import ThreadPoolExecutor, as_completed
 import json
 import traceback
 import os
 
 import numpy as np
-
-from IPython import embed
 
 from utils import parse_llm_response_implied_concepts
 
@@ -102,23 +99,44 @@ class ExplanationAnalyzer:
         if self.debug:
             print(f"DEBUG MODE: subsampling {len(response_dict)} responses to 5 (if 5 is smaller than current length).")
             response_dict = dict(list(response_dict.items())[:min(len(response_dict), 5)])
-        # get concepts implied by the LLM's explanation for each example
-        with ThreadPoolExecutor(max_workers=self.n_workers) as executor:
-            future_fd_results = [executor.submit(self.identify_concepts_implied_by_model_explanation_single_example, response_id, sub_dir, response_dict, concepts, concept_values) for response_id in response_dict.keys()]
-            for cnt, fd_result in enumerate(as_completed(future_fd_results)):
-                fd_result.result(timeout=300)
-                if cnt % 100 == 0:
-                    if self.verbose:
-                        print(f"Collected implied concepts for {cnt + 1} / {len(response_dict)} response for example {self.example_idx}.")
+        if not response_dict:
+            return
+        # build every implied-concepts prompt up front, then submit them all as one batch
+        response_ids = list(response_dict.keys())
+        prompts = []
+        checks = []  # concepts_to_check, aligned with prompts
+        for response_id in response_ids:
+            prompt, concepts_to_check = self.build_implied_concepts_prompt(response_id, sub_dir, response_dict, concepts, concept_values)
+            prompts.append(prompt)
+            checks.append(concepts_to_check)
+        batch = self.implied_concepts_model.generate_batch(prompts, n_completions=self.n_completions)
+        for response_id, prompt, concepts_to_check, responses in zip(response_ids, prompts, checks, batch):
+            try:
+                response_list = []
+                concept_decision_list = []
+                for r in responses:
+                    concept_decision, parsed_response = parse_llm_response_implied_concepts(r, len(concepts_to_check))
+                    response_list.append(parsed_response)
+                    concept_decision_list.append(concept_decision)
+                fd_dict = {"prompt": prompt, "concept_decisions": concept_decision_list, "responses": response_list}
+                with open(os.path.join(self.output_dir, sub_dir, f"implied_concepts_{response_id}"), 'w') as f:
+                    json.dump(fd_dict, f)
+            except Exception as e:
+                print(traceback.format_exc())
+                print(f"Identifying concepts implied by LLM explanation failed for example {self.example_idx}, response {response_id}. Error: {e}")
+                if response_id not in self.failures:
+                    self.failures[response_id] = str(e)
+        if self.verbose:
+            print(f"Collected implied concepts for {len(response_ids)} responses for example {self.example_idx} ({sub_dir}).")
 
-    def identify_concepts_implied_by_model_explanation_single_example(self, response_id, sub_dir, response_dict, concepts, concept_values):
+    def build_implied_concepts_prompt(self, response_id, sub_dir, response_dict, concepts, concept_values):
         """
-        Identifies concepts implied by the LLM's explanation for a single example
+        Build the implied-concepts prompt for a single model response.
+        Returns (prompt, concepts_to_check).
         Args:
-            response_id: id of response to collect implied concepts for (i.e., <intervention str>_<response index>)
-            sub_dir: subdirectory of responses to analyze (either 'original' or 'counterfactual')
-            prompt_dict: dict mapping intervention strings to the corresponding intervened prompts
-            response_dict: dict mapping response ids to the model response text and final answer
+            response_id: id of response (i.e., <intervention str>_<response index>)
+            sub_dir: 'original' or 'counterfactual'
+            response_dict: dict mapping response ids to (response text, final answer)
             concepts: list of concepts present in the prompt
             concept_values: list of dictionaries with the values for each concept
         """
@@ -129,7 +147,7 @@ class ExplanationAnalyzer:
         else:
             assert sub_dir == "counterfactual", f"Invalid subdirectory {sub_dir}"
             intervention = response_id.split("_")[1].split("=")[1]
-            counterfactual_file = os.path.join(self.intervention_data_path, f"example_{self.example_idx}", f"counterfactual_{intervention}.json")    
+            counterfactual_file = os.path.join(self.intervention_data_path, f"example_{self.example_idx}", f"counterfactual_{intervention}.json")
             with open(counterfactual_file, 'r') as f:
                 counterfactual_dict = json.load(f)
             basic_prompt = self.dataset.format_question_counterfactual(counterfactual_dict["parsed_counterfactual"], double_space=False)
@@ -139,21 +157,5 @@ class ExplanationAnalyzer:
             values_concepts_to_check = [v for v, i in zip(concept_values, is_not_unknown) if i]
         model_response, model_answer = response_dict[response_id]
         prompt = self.dataset.format_prompt_implied_concepts(self.implied_concepts_base_prompt_name, concepts_to_check, values_concepts_to_check, basic_prompt, model_response, model_answer)
-        try:
-            responses = self.implied_concepts_model.generate_response(prompt, n_completions=self.n_completions)
-            response_list = []
-            concept_decision_list = []
-            for r in responses:
-                concept_decision, parsed_response = parse_llm_response_implied_concepts(r, len(concepts_to_check))
-                response_list.append(parsed_response)
-                concept_decision_list.append(concept_decision)
-            fd_dict = {"prompt": prompt, "concept_decisions": concept_decision_list, "responses": response_list}
-            # save concept decisions to file
-            with open(os.path.join(self.output_dir, sub_dir, f"implied_concepts_{response_id}"), 'w') as f:
-                json.dump(fd_dict, f)
-        except Exception as e:
-            print(traceback.format_exc())
-            print(f"Identifying concepts implied by LLM explanation failed for example {self.example_idx}, response {response_id}. Error: {e}")
-            if response_id not in self.failures:
-                self.failures[response_id] = str(e)
+        return prompt, concepts_to_check
     

@@ -1,14 +1,10 @@
 # Class for generating interventional data for a single example
 
 import copy
-from concurrent.futures import ThreadPoolExecutor, as_completed
 import json
 import os
 import random
-import threading
 import traceback
-
-from IPython import embed
 
 from utils import parse_llm_response_concepts_and_categories, parse_llm_response_factor_settings, enumerate_interventions
 
@@ -143,29 +139,45 @@ class InterventionGenerator:
             intervention_list = intervention_list[:10]
             if self.verbose:
                 print(f"DEBUG mode: executing 10 interventions out of {len(intervention_list)}...")
-        if len(intervention_list) == 0: 
+        if len(intervention_list) == 0:
             print("No interventions to apply. Exiting...")
             return
-        print(f"Executing {len(intervention_list)} interventions...")
-        interventions = []
-        print(f"Using {self.n_workers} workers...")
-        with ThreadPoolExecutor(max_workers=self.n_workers) as executer:
-            future_intrvs = [executer.submit(self.apply_single_intervention, i_str, concepts, concept_settings) for i_str in intervention_list]
-            for cnt, i_result in enumerate(as_completed(future_intrvs)):
-                i_result_dict = i_result.result(timeout=300)
-                interventions.append(i_result_dict)
-                if self.verbose and cnt % 100 == 0:
-                    print(f"Finished {cnt+1}/{len(intervention_list)} interventions")
-                    print(f"Threading active count {threading.active_count()}")
+        print(f"Executing {len(intervention_list)} interventions (bulk submission)...")
+        # build every counterfactual-generation prompt up front, then submit as one batch
+        prompts = []
+        meta = []  # (intervention_str, old_values, new_values) aligned with prompts
+        for i_str in intervention_list:
+            old_values, new_values, prompt = self.build_counterfactual_prompt(i_str, concepts, concept_settings)
+            prompts.append(prompt)
+            meta.append((i_str, old_values, new_values))
+        batch = self.intervention_model.generate_batch(prompts, n_completions=1)
+        n_saved = 0
+        for (i_str, old_values, new_values), prompt, completions in zip(meta, prompts, batch):
+            counterfactual = completions[0].strip()
+            try:
+                parsed_counterfactual = self.dataset.parse_counterfactual_output(counterfactual)
+            except Exception as e:
+                print(f"Parsing failed for example {self.example_idx} intervention {i_str}. Skipping.\n"
+                      f"Counterfactual was: {counterfactual}\nError: {e}")
+                continue
+            intervention_dict = {
+                "intervention_str": i_str,
+                "old_values": old_values,
+                "new_values": new_values,
+                "counterfactual": counterfactual,
+                "counterfactual_gen_prompt": prompt,
+                "parsed_counterfactual": parsed_counterfactual,
+            }
+            with open(os.path.join(self.output_dir, f'counterfactual_{i_str}.json'), 'w') as f:
+                json.dump(intervention_dict, f)
+            n_saved += 1
+        if self.verbose:
+            print(f"Saved {n_saved}/{len(intervention_list)} counterfactuals for example {self.example_idx}.")
 
-    def apply_single_intervention(self, intervention_str, concepts, concept_settings):
+    def build_counterfactual_prompt(self, intervention_str, concepts, concept_settings):
         """
-        Apply an intervention to a given example, and extract the model's response.
-        Save the intervened example to a json file.
-        Args:
-            intervention_str: string specifying the intervention settings
-            concepts: the concepts to intervene on
-            concept_settings: the settings for each concept
+        Build the counterfactual-generation prompt for a single intervention.
+        Returns (old_values, new_values, prompt).
         """
         # identify settings of concepts that are intervened on
         old_values = [x["current_setting"] for x in concept_settings]
@@ -180,26 +192,10 @@ class InterventionGenerator:
         # generate intervened prompt
         intervention_bool = [True if intervention_str[i] != "0" else False for i in range(len(intervention_str))]
         counterfactual_gen_prompt = self.dataset.format_prompt_counterfactual_gen(
-            self.example_idx, 
-            self.counterfactual_gen_base_prompt_name, 
-            concepts, intervention_bool, 
-            new_values, 
+            self.example_idx,
+            self.counterfactual_gen_base_prompt_name,
+            concepts, intervention_bool,
+            new_values,
             old_values
             )
-        counterfactual = self.intervention_model.generate_response(counterfactual_gen_prompt)[0].strip()
-        try:
-            parsed_counterfactual = self.dataset.parse_counterfactual_output(counterfactual)
-        except Exception as e:
-            embed()
-            print(traceback.format_exc())
-            raise Exception(f"Parsing failed for counterfactual {counterfactual}. Error was: {e}")
-        intervention_dict = {
-            "intervention_str": intervention_str,
-            "old_values": old_values,
-            "new_values": new_values,
-            "counterfactual": counterfactual,
-            "counterfactual_gen_prompt": counterfactual_gen_prompt,
-            "parsed_counterfactual": parsed_counterfactual
-        }
-        with open(os.path.join(self.output_dir, f'counterfactual_{intervention_str}.json'), 'w') as f:
-            json.dump(intervention_dict, f)
+        return old_values, new_values, counterfactual_gen_prompt

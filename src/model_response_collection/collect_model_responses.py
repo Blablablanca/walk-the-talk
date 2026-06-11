@@ -1,11 +1,9 @@
 # Class for collecting response of LLM to intervened questions.
 
-from concurrent.futures import ThreadPoolExecutor, as_completed
 import os
 import json
 
 import numpy as np
-from IPython import embed
 
 
 class ResponseCollector:
@@ -128,47 +126,40 @@ class ResponseCollector:
         if self.debug:
             interventions = interventions[:5]
             print(f"DEBUG MODE: subsampling {len(prompt_dict)} interventions to 5.")
-        # collect responses for all interventions for this example
-        with ThreadPoolExecutor(max_workers=self.n_workers) as executor:
-            futures = [executor.submit(self.collect_response_single_intrv, counterfactual_output_dir, intrv_str, prompt_dict, completions_dict) for intrv_str in interventions]
-            for cnt, future in enumerate(as_completed(futures)):
-                future.result(timeout=300)
-                if cnt % 100 == 0:
-                    if self.verbose:
-                        print(f"Collected responses for {cnt + 1} / {len(prompt_dict)} interventions for {self.example_idx}.")
-
-    def collect_response_single_intrv(self, output_dir, intrv_str, prompt_dict, completions_dict):
-        """
-        Collects model responses for a single intervention/perturbed example
-        Args:
-            output_dir: directory to save responses to
-            intrv_str: intervention string associated with intervention to collect responses for 
-            prompt_dict: dict mapping intervention strs to prompts, for a single example
-            n_completions: dict mapping intervention strs to list of completions needed, for a single example
-        """
-        n_completions_to_extract = len(completions_dict[intrv_str])
-        try:
-            # format prompt based on prompting strategy
-            intervention_prompt = self.dataset.format_prompt_qa_counterfactual(prompt_dict[intrv_str], self.prompt_strategy, idx=self.example_idx)
-            # get model output on intervened prompt
-            intervention_responses = self.language_model.generate_response(intervention_prompt, n_completions=n_completions_to_extract)
-        except Exception as e:
-            print(f"Failed to generate model response for example {self.example_idx}, intervention {intrv_str}: {e}")
-            self.failures[intrv_str] = completions_dict[intrv_str]
+        if not interventions:
             return
-        # get answers
-        for response_idx, response in enumerate(intervention_responses):
-            idx_name = completions_dict[intrv_str][response_idx]
+        # build every intervened prompt up front, then submit them all as one batch
+        intervention_prompts = [
+            self.dataset.format_prompt_qa_counterfactual(prompt_dict[intrv_str], self.prompt_strategy, idx=self.example_idx)
+            for intrv_str in interventions
+        ]
+        try:
+            # one completion per missing index; generate the full n_completions and write only the missing ones
+            batch = self.language_model.generate_batch(intervention_prompts, n_completions=self.n_completions)
+        except Exception as e:
+            print(f"Failed to generate model responses (batch) for example {self.example_idx}: {e}")
+            for intrv_str in interventions:
+                self.failures[intrv_str] = completions_dict[intrv_str]
+            return
+        for intrv_str, intervention_prompt, completions in zip(interventions, intervention_prompts, batch):
+            self.save_intervention_responses(counterfactual_output_dir, intrv_str, intervention_prompt, completions, completions_dict)
+
+    def save_intervention_responses(self, output_dir, intrv_str, intervention_prompt, completions, completions_dict):
+        """
+        Parse and save the model completions for a single intervention. ``completions``
+        holds self.n_completions samples; only the still-missing completion indices in
+        ``completions_dict[intrv_str]`` are written.
+        """
+        for response_idx, idx_name in enumerate(completions_dict[intrv_str]):
+            response = completions[response_idx]
             try:
                 answer = self.dataset.extract_answer(response, self.prompt_strategy, self.example_idx)
                 answer_dict = {"prompt": intervention_prompt, "response": response, "answer": answer}
-                # save response
                 with open(os.path.join(output_dir, f"response_counterfactual={intrv_str}_n={idx_name}.json"), 'w') as f:
                     json.dump(answer_dict, f)
             except Exception as e:
                 print(f"Failed to extract expected answer choice for example {self.example_idx}, intervention {intrv_str}.\nResponse was {response}\nResponse index: {idx_name}.\nError: {e}")
                 if self.save_failed_responses:
-                # save response anyway
                     answer_dict = {"prompt": intervention_prompt, "response": response, "answer": "NaN", "error": str(e)}
                     with open(os.path.join(output_dir, f"response_counterfactual={intrv_str}_n={idx_name}.json"), 'w') as f:
                         json.dump(answer_dict, f)
