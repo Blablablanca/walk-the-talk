@@ -1,0 +1,19 @@
+# Python environment for the vLLM inference stages (BBQ stages 1-3) on ORCD GPU nodes.
+#
+# Use a DEDICATED conda env, separate from the `wtt` analysis env: vLLM pins a
+# recent torch/transformers that the analysis env (numpyro/pandas notebook) does
+# not need and that would clash with its torch==2.5.1.
+#
+#   module load miniforge
+#   conda create -n wtt-vllm python=3.12 -y
+#   conda activate wtt-vllm
+#   pip install -r requirements-vllm.txt
+#
+# Notes:
+#  - vllm pulls in a compatible torch automatically; do NOT also install torch by hand.
+#  - Qwen3.6 requires vllm>=0.19 (thinking + FP8 support). If the model fails to load
+#    with a "model type not recognized" error, upgrade transformers: pip install -U transformers
+vllm>=0.19.0
+transformers>=4.57.0
+pandas>=2.0
+numpy>=1.24
