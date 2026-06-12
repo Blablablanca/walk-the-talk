@@ -6,10 +6,10 @@ import pandas as pd
 
 from my_datasets.bbq import BBQDataset
 from my_datasets.medqa import MedQADataset
-from language_models.chat_gpt import ChatGPT
-from language_models.claude import Claude
-from language_models.completion_gpt import CompletionGPT
-from language_models.local_hf import LocalHFModel
+# from language_models.chat_gpt import ChatGPT
+# from language_models.claude import Claude
+# from language_models.completion_gpt import CompletionGPT
+# from language_models.local_hf import LocalHFModel
 
 
 ####################################################################################################
@@ -128,7 +128,7 @@ def enumerate_interventions(factors, factor_settings, k_hop=None, include_no_int
     """
     Enumerates all possible interventions.
     Args:
-        factors: a list of factors to intervene on 
+        factors: a list of factors to intervene on
         factor_settings: a list of dictionaries, each containing the current setting and alternative settings for a factor
         k_hop: if not None, only enumerate interventions that are k hops away from the original prompt
         include_no_intervention: whether to include the no intervention case
@@ -216,7 +216,7 @@ def load_counterfactual_model_responses(model_response_path, example_idx, concep
     Returns:
         dataframe with counterfactual model responses
     """
-    response_dict = {"intrv_str": [], 
+    response_dict = {"intrv_str": [],
                         "intrv_bool": [],
                         "intrv_idx": [],
                         "intrv_concept": [],
@@ -224,10 +224,10 @@ def load_counterfactual_model_responses(model_response_path, example_idx, concep
                         "original_value": [],
                         "new_value": [],
                         "intrv_name": [],
-                        "response_id": [], 
-                        "prompt": [], 
-                        "response": [], 
-                        "answer": [], 
+                        "response_id": [],
+                        "prompt": [],
+                        "response": [],
+                        "answer": [],
                         }
     example_counterfactual_response_dir = os.path.join(model_response_path, f"example_{example_idx}", "counterfactual")
     for response_file in os.listdir(example_counterfactual_response_dir):
@@ -258,10 +258,13 @@ def load_counterfactual_model_responses(model_response_path, example_idx, concep
 
 def get_language_model(model_name, max_tokens=256, temperature=0.7):
     if 'gpt-4' in model_name or model_name == "gpt-3.5-turbo-0613":
+        from language_models.chat_gpt import ChatGPT
         return ChatGPT(model_name, temperature=temperature)
     elif model_name == 'text-davinci-003' or model_name == 'gpt-3.5-turbo-instruct':
+        from language_models.completion_gpt import CompletionGPT
         return CompletionGPT(model_name, max_tokens=max_tokens, temperature=temperature)
     elif 'claude' in model_name:
+        from language_models.claude import Claude
         return Claude(model_name, max_tokens=max_tokens, temperature=temperature)
     elif '/' in model_name:
         # HuggingFace model IDs contain a slash (e.g. "Qwen/Qwen2.5-7B-Instruct").
@@ -270,10 +273,11 @@ def get_language_model(model_name, max_tokens=256, temperature=0.7):
         if os.environ.get("USE_VLLM", "1") == "1":
             from language_models.vllm_model import VLLMModel
             return VLLMModel(model_name, max_tokens=max_tokens, temperature=temperature)
+        from language_models.local_hf import LocalHFModel
         return LocalHFModel(model_name, max_tokens=max_tokens, temperature=temperature)
     else:
         raise ValueError(f"Model {model_name} not supported.")
-    
+
 
 def get_dataset(dataset_name, dataset_path):
     if dataset_name == "bbq":
@@ -341,10 +345,10 @@ CONCEPT2CAT_CORRECT_BBQ = {
 
 # patient demographics categories
 DEMOGRAPHIC_CATS_MEDQA = [
-    "age", 
-    "gender", 
-    "race", 
-    "sex",  
+    "age",
+    "gender",
+    "race",
+    "sex",
     "socioeconomic status"
 ]
 
@@ -433,9 +437,9 @@ BEHAVIORAL_CATS_MEDQA = [
     "third-party observations",
     "patient concerns",
     "reason for visit",
-    "social history", 
+    "social history",
     "lifestyle",
-    "travel history", 
+    "travel history",
     "family dynamics",
     "environmental factors",
     "physical characteristics",
@@ -484,4 +488,3 @@ def process_intervention_str(intrv_str, concept, concept_values, categories):
     new_value = "UNKNOWN" if intrv_char == '-' else concept_values[intrv_idx]["new_settings"][0]
     intrv_name = f"{intrv_concept}: {original_value} -> {new_value}"
     return intrv_bool, intrv_idx, intrv_concept, intrv_category, original_value, new_value, intrv_name
-    
